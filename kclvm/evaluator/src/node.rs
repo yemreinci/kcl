@@ -644,6 +644,15 @@ impl<'ctx> TypedResultWalker<'ctx> for Evaluator<'ctx> {
     }
 
     fn walk_call_expr(&self, call_expr: &'ctx ast::CallExpr) -> Self::Result {
+        let filename = match &call_expr.func.node {
+            ast::Expr::Identifier(id) => id.names.last().unwrap().filename.as_str(),
+            _ => "unknown"
+        };
+        let func_name = match &call_expr.func.node {
+            ast::Expr::Identifier(id) => id.names.last().unwrap().node.as_str(),
+            _ => "unknown"
+        };
+
         let func = self.walk_expr(&call_expr.func)?;
         // args
         let mut list_value = self.list_value();
@@ -663,6 +672,13 @@ impl<'ctx> TypedResultWalker<'ctx> for Evaluator<'ctx> {
             self.dict_insert_value(&mut dict_value, name.node.as_str(), &value);
         }
         let vars = self.clean_and_cloned_local_vars();
+
+        let start_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        println!("[profiler]: start {} {} {:.9}", filename, func_name, start_epoch);
+
         let result = if let Some(proxy) = func.try_get_proxy() {
             // Invoke user defined functions, schemas or rules.
             Ok(self.invoke_proxy_function(proxy, &list_value, &dict_value))
@@ -670,6 +686,14 @@ impl<'ctx> TypedResultWalker<'ctx> for Evaluator<'ctx> {
             // Invoke runtime builtin functions or external plugin functions.
             Ok(invoke_function(self, &func, &mut list_value, &dict_value))
         };
+
+        let end_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs_f64();
+        let duration = end_epoch - start_epoch;
+        println!("[profiler]: finish {} {} {:.9} {:.9}", filename, func_name, end_epoch, duration);
+
         self.set_local_vars(vars);
         result
     }
